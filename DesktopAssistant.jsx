@@ -1,56 +1,131 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gemini AI Desktop Assistant Demo</title>
-    <!-- Load Tailwind CSS for styling -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['Inter', 'sans-serif'],
-            },
+const DesktopAssistant = ({ config }) => {
+  const [command, setCommand] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [actionPlan, setActionPlan] = useState(null);
+  const [executionResult, setExecutionResult] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    // Initialize Firebase (Mandatory for compliance)
+    try {
+      const firebaseConfig = JSON.parse(config);
+      if (Object.keys(firebaseConfig).length > 0) {
+        // Simulate dynamic imports used in React component structure
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        getFirestore(app);
+
+        const authenticate = async () => {
+          if (config.initialAuthToken) {
+            await signInWithCustomToken(auth, config.initialAuthToken);
+          } else {
+            await signInAnonymously(auth);
           }
+        };
+        authenticate();
+      }
+    } catch (e) {
+      console.error("Firebase initialization failed:", e);
+    }
+  }, [config]);
+
+  // Handle form submission
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    generateActionPlan();
+  };
+
+  // Handle Enter key press in the input field
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      generateActionPlan();
+    }
+  };
+
+  // 2. LLM Call to generate the Structured Action Plan
+  const generateActionPlan = useCallback(async () => {
+    if (!command.trim()) return;
+
+    setLoading(true);
+    setError(null);
+    setExecutionResult(null);
+    setActionPlan(null);
+
+    // System instruction: Crucial for guiding the model to act as a structured decision-maker.
+    const systemPrompt = `You are an AI Desktop Assistant. Your sole purpose is to analyze the user's natural language command and translate it into a structured tool call (JSON format) defined by the schema. You must choose the single best tool and provide all necessary arguments, inferring missing details where reasonable (e.g., 'notes.txt' for a file creation request, or '1 hour' for a meeting). Do not output any text outside of the required JSON structure.`;
+
+    const userQuery = command;
+    const apiKey = ""; // Replace with your API key or use environment variable
+
+    const payload = {
+      contents: [{
+        role: "user",
+        parts: [{
+          text: userQuery
+        }]
+      }],
+      systemInstruction: {
+        role: "system",
+        parts: [{
+          text: systemPrompt
+        }]
+      },
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: ACTION_SCHEMA,
+        temperature: 0.7,
+        topP: 0.8,
+        topK: 40
+      }
+    };
+
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+    let resultJson = null;
+
+    // Simple retry mechanism for fetch
+    const fetchWithRetry = async (url, options, maxRetries = 3) => {
+      for (let i = 0; i < maxRetries; i++) {
+        try {
+          const response = await fetch(url, options);
+          if (response.ok) return response;
+          if (response.status === 429 && i < maxRetries - 1) { // 429 Too Many Requests
+            const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+          throw new Error(`HTTP error! status: ${response.status}`);
+        } catch (e) {
+          if (i === maxRetries - 1) throw e;
         }
       }
-    </script>
-    <!-- Load React, ReactDOM, and Babel -->
-    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <style>
-        /* Apply Inter font */
-        body { font-family: 'Inter', sans-serif; }
-    </style>
-</head>
-<body>
-    <div id="root">
-        <!-- The React application will be rendered here -->
-    </div>
+    };
 
-    <!-- 
-        The content of DesktopAssistant.jsx is now inlined here to avoid file loading 
-        errors when running from the local file system (file:// protocol). 
-    -->
-    <script type="text/babel">
-      // START OF INLINED DESKTOPASSISTANT.JSX CONTENT
+    try {
+      const response = await fetchWithRetry(apiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
 
-      // Required Firebase imports (though not used for core API logic, mandated for persistent apps)
-      // Note: These imports are typically handled by a bundler but are defined here for the
-      // sake of environment compatibility.
-      const initializeApp = (config) => { console.log('Simulated initializeApp:', config); return { name: 'fake-app' }; };
-      const getAuth = (app) => { console.log('Simulated getAuth:', app); return { currentUser: { uid: 'simulated-user-id' } }; };
-      const signInAnonymously = (auth) => { console.log('Simulated signInAnonymously'); return Promise.resolve({ user: { uid: 'simulated-anon-user' } }); };
-      const signInWithCustomToken = (auth, token) => { console.log('Simulated signInWithCustomToken:', token); return Promise.resolve({ user: { uid: 'simulated-custom-user' } }); };
-      const getFirestore = (app) => { console.log('Simulated getFirestore:', app); return {}; };
+      const result = await response.json();
+      const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
 
+      if (!rawText) {
+        throw new Error("Model response was empty.");
+      }
 
-      // --- Simulation Environment Setup ---
-      const { useState, useEffect, useCallback } = React;
+      // Try to parse the JSON output from the model
+      try {
+        resultJson = JSON.parse(rawText);
+        setActionPlan(resultJson);
+        // Automatically execute the action once the plan is received
+        executeAction(resultJson);
 
+      } catch (e) {
+        throw new Error(`Failed to parse model's JSON output: ${rawText}`);
+      }
 
       // Placeholder for global variables
       const __app_id = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
@@ -126,6 +201,20 @@
           }
         }, []);
 
+        // Handle form submission
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          generateActionPlan();
+        };
+
+        // Handle Enter key press in the input field
+        const handleKeyDown = (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            generateActionPlan();
+          }
+        };
+
         // 2. LLM Call to generate the Structured Action Plan
         const generateActionPlan = useCallback(async () => {
           if (!command.trim()) return;
@@ -139,18 +228,31 @@
           const systemPrompt = `You are an AI Desktop Assistant. Your sole purpose is to analyze the user's natural language command and translate it into a structured tool call (JSON format) defined by the schema. You must choose the single best tool and provide all necessary arguments, inferring missing details where reasonable (e.g., 'notes.txt' for a file creation request, or '1 hour' for a meeting). Do not output any text outside of the required JSON structure.`;
 
           const userQuery = command;
-          const apiKey = ""; // API Key remains empty
+          const apiKey = ""; // Replace with your API key or use environment variable
 
           const payload = {
-            contents: [{ parts: [{ text: userQuery }] }],
-            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{
+              role: "user",
+              parts: [{
+                text: userQuery
+              }]
+            }],
+            systemInstruction: {
+              role: "system",
+              parts: [{
+                text: systemPrompt
+              }]
+            },
             generationConfig: {
               responseMimeType: "application/json",
               responseSchema: ACTION_SCHEMA,
+              temperature: 0.7,
+              topP: 0.8,
+              topK: 40
             }
           };
 
-          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
 
           let resultJson = null;
 
@@ -282,42 +384,32 @@
                   <label htmlFor="command-input" className="block text-lg font-medium text-gray-700">
                     Your Natural Language Command:
                   </label>
-                  <div className="flex space-x-3">
-                    <input
-                      id="command-input"
-                      type="text"
-                      value={command}
-                      onChange={(e) => setCommand(e.target.value)}
-                      placeholder="E.g., Book a 30-minute meeting with Alice and Bob for 10 AM tomorrow about the budget review."
-                      className="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 shadow-sm"
-                      disabled={loading}
-                    />
-                    <button
-                      onClick={generateActionPlan}
-                      disabled={loading || !command.trim()}
-                      className="px-6 py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 transition duration-150 disabled:bg-indigo-300 flex items-center"
-                    >
-                      {loading ? (
-                        <>
-                          <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                          </svg>
-                          Analyzing...
-                        </>
-                      ) : 'Generate Action Plan'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Output Area */}
-                {(actionPlan || executionResult || error) && (
-                  <div className="bg-gray-100 p-6 rounded-xl shadow-inner space-y-4">
-                    <h2 className="text-xl font-bold text-gray-700">AI Response & Execution:</h2>
-
-                    {/* Error Display */}
-                    {error && (
-                      <div className="p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg">
+                    <form onSubmit={handleSubmit} className="flex flex-col space-y-4">
+                      <div className="relative">
+                        <textarea
+                          className="w-full p-4 pr-12 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all resize-none"
+                          placeholder="Tell me what you'd like to do (e.g., 'Create a file called notes.txt with some initial text')"
+                          rows="3"
+                          value={command}
+                          onChange={(e) => setCommand(e.target.value)}
+                          onKeyDown={handleKeyDown}
+                        ></textarea>
+                        <button
+                          type="submit"
+                          disabled={loading || !command.trim()}
+                          className={`absolute right-3 bottom-3 p-2 rounded-lg ${loading || !command.trim() ? 'bg-gray-300 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700'} text-white transition-colors`}
+                        >
+                          {loading ? (
+                            <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                          ) : (
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
+                            </svg>
+                          )}
+                        </button>
                         <span className="font-bold">Error:</span> {error}
                       </div>
                     )}
