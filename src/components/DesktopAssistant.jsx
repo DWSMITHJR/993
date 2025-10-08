@@ -42,14 +42,28 @@ const DesktopAssistant = ({ config }) => {
 
   // Initialize Firebase (if needed)
   useEffect(() => {
-    if (config?.firebaseConfig) {
-      try {
-        // Initialize Firebase here if needed
-        console.log('Initializing Firebase with config:', config.firebaseConfig);
-      } catch (e) {
-        console.error("Firebase initialization failed:", e);
+    let isMounted = true;
+    
+    const initializeFirebase = async () => {
+      if (config?.firebaseConfig) {
+        try {
+          // Initialize Firebase here if needed
+          if (isMounted) {
+            console.log('Initializing Firebase with config:', config.firebaseConfig);
+          }
+        } catch (e) {
+          if (isMounted) {
+            console.error("Firebase initialization failed:", e);
+          }
+        }
       }
-    }
+    };
+
+    initializeFirebase();
+
+    return () => {
+      isMounted = false;
+    };
   }, [config]);
 
   // Handle form submission
@@ -116,14 +130,24 @@ const DesktopAssistant = ({ config }) => {
   const generateActionPlan = useCallback(async () => {
     if (!command.trim()) return;
 
+    // Create an AbortController for this request
+    const controller = new AbortController();
+    const { signal } = controller;
+    
+    // Set loading and clear previous state
     setLoading(true);
     setError(null);
     setExecutionResult(null);
     setActionPlan(null);
 
+    // Helper function to check if component is still mounted
+    const isMounted = () => !signal.aborted;
+
     try {
       // Get a working model
       const model = await findWorkingModel();
+      if (!isMounted()) return;
+      
       console.log('Using model:', model);
 
       const systemPrompt = `You are an AI Desktop Assistant. Your sole purpose is to analyze the user's natural language command and translate it into a structured tool call (JSON format) defined by the schema.`;
@@ -147,10 +171,14 @@ const DesktopAssistant = ({ config }) => {
           'Content-Type': 'application/json',
           'Accept': 'application/json'
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal // Pass the AbortSignal to the fetch request
       });
 
       if (!response.ok) {
+        // Check if the request was aborted
+        if (signal.aborted) return;
+        
         const errorData = await response.json().catch(() => ({}));
         console.error('API Error:', errorData);
         
@@ -170,6 +198,8 @@ const DesktopAssistant = ({ config }) => {
       }
 
       const result = await response.json();
+      if (!isMounted()) return;
+      
       console.log('API Response:', result);
 
       // Handle the response format from our backend
@@ -215,21 +245,38 @@ const DesktopAssistant = ({ config }) => {
         throw new Error("The model's response couldn't be processed. Please try again with a different prompt.");
       }
 
+      // Check if component is still mounted before updating state
+      if (!isMounted()) return;
       setActionPlan(jsonResponse);
       
       try {
-        await executeAction(jsonResponse);
+        const actionResult = await executeAction(jsonResponse);
+        if (!isMounted()) return;
+        setExecutionResult(actionResult);
       } catch (actionError) {
         console.error("Error executing action:", actionError);
         throw new Error(`Failed to execute action: ${actionError.message}`);
       }
 
     } catch (err) {
+      // Don't update state if the error is due to abort
+      if (err.name === 'AbortError') return;
+      
       console.error("Error in generateActionPlan:", err);
-      setError(err.message || "An unexpected error occurred. Please try again.");
+      if (isMounted()) {
+        setError(err.message || "An unexpected error occurred. Please try again.");
+      }
     } finally {
-      setLoading(false);
+      // Only update loading state if not aborted
+      if (isMounted()) {
+        setLoading(false);
+      }
     }
+    
+    // Return a cleanup function that can be called to abort the request
+    return () => {
+      controller.abort();
+    };
   }, [command]);
 
   // Execute the action based on the generated plan

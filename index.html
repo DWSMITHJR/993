@@ -1,13 +1,146 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="h-full">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Gemini AI Desktop Assistant Demo</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="description" content="Gemini AI Desktop Assistant - Your intelligent AI-powered desktop assistant">
+    <title>Gemini AI Desktop Assistant</title>
+    
+    <!-- Preload critical CSS -->
+    <link rel="stylesheet" href="/src/styles/index.css">
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+      /* Critical CSS - Loads before the main CSS */
+      :root {
+        --primary: #4F46E5;
+        --primary-dark: #4338CA;
+        --primary-light: #EEF2FF;
+        --text-primary: #111827;
+        --text-secondary: #4B5563;
+        --border-color: #E5E7EB;
+        --bg-light: #F9FAFB;
+        --success: #10B981;
+        --error: #EF4444;
+        --warning: #F59E0B;
+        --card-bg: #FFFFFF;
+        --sidebar-width: 280px;
+      }
+      
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      
+      body {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        color: var(--text-primary);
+        background-color: var(--bg-light);
+        min-height: 100vh;
+        line-height: 1.5;
+      }
+      
+      /* Loading animation */
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      
+      .animate-spin {
+        animation: spin 1s linear infinite;
+      }
+      
+      /* Custom scrollbar */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      
+      ::-webkit-scrollbar-track {
+        background: var(--bg-light);
+      }
+      
+      ::-webkit-scrollbar-thumb {
+        background: #CBD5E1;
+        border-radius: 3px;
+      }
+      
+      ::-webkit-scrollbar-thumb:hover {
+        background: #94A3B8;
+      }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/app.jsx"></script>
+  <body class="min-h-screen flex flex-col bg-gray-50">
+    <!-- Loading screen with improved design -->
+    <div id="loading-screen" class="fixed inset-0 bg-white/90 backdrop-blur-sm z-50 flex items-center justify-center transition-opacity duration-300">
+      <div class="flex flex-col items-center space-y-4 p-8 bg-white rounded-xl shadow-lg border border-gray-100">
+        <div class="relative">
+          <div class="w-12 h-12 rounded-full border-4 border-primary-100"></div>
+          <div class="absolute inset-0 flex items-center justify-center">
+            <div class="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
+          </div>
+        </div>
+        <div class="text-center">
+          <h2 class="text-lg font-semibold text-gray-900">Gemini AI</h2>
+          <p class="text-sm text-gray-500 mt-1">Loading your assistant...</p>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Main app container -->
+    <div id="root" class="flex-1 flex flex-col"></div>
+    
+    <!-- App script -->
+    <script type="module" src="/src/main.js"></script>
+    
+    <!-- Hide loading screen when app is loaded -->
+    <script>
+      window.addEventListener('load', () => {
+        const loadingScreen = document.getElementById('loading-screen');
+        if (loadingScreen) {
+          // Add fade out class
+          loadingScreen.classList.add('opacity-0');
+          // Remove from DOM after animation
+          setTimeout(() => {
+            loadingScreen.style.display = 'none';
+          }, 300);
+        }
+      });
+      
+      // Handle potential errors
+      window.addEventListener('error', (event) => {
+        console.error('Application error:', event.error);
+        const loadingScreen = document.getElementById('loading-screen');
+        if (loadingScreen) {
+          loadingScreen.innerHTML = `
+            <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-lg shadow-lg max-w-md mx-4">
+              <div class="flex">
+                <div class="flex-shrink-0">
+                  <svg class="h-5 w-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" />
+                  </svg>
+                </div>
+                <div class="ml-3">
+                  <h3 class="text-sm font-medium text-red-800">Application Error</h3>
+                  <div class="mt-2 text-sm text-red-700">
+                    <p>An unexpected error occurred. Please refresh the page or try again later.</p>
+                    <p class="mt-2 text-xs text-red-600">${event.message || 'Unknown error'}</p>
+                  </div>
+                  <div class="mt-4">
+                    <button onclick="window.location.reload()" class="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md text-red-700 bg-red-100 hover:bg-red-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">
+                      Reload Page
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      });
+    </script>
   </body>
 </html>

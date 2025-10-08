@@ -1,15 +1,26 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const helmet = require('helmet');
-const morgan = require('morgan');
-const rateLimit = require('express-rate-limit');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
-const os = require('os');
-const { v4: uuidv4 } = require('uuid');
+// Load environment variables first
+import 'dotenv/config';
+
+// Core Node.js modules
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Third-party dependencies
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { v4 as uuidv4 } from 'uuid';
+
+// ES modules equivalent of __dirname
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Constants
-const DEFAULT_PORT = 3001;
+const DEFAULT_PORT = 3000;
 const MAX_REQUEST_SIZE = '10mb';
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_REQUESTS = 100;
@@ -87,6 +98,7 @@ const AVAILABLE_MODELS = Object.freeze([
     supportsStreaming: true,
     capabilities: ['text'],
     inputModes: ['text', 'chat'],
+    icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0iIzRGNEE2NSI+PHBhdGggZD0iTTE2IDRjLTYuNiAwLTEyIDUuNC0xMiAxMnM1LjQgMTIgMTIgMTIgMTItNS40IDEyLTEyUzIyLjYgNCAxNiA0em0wIDIyYy01LjUgMC0xMC00LjUtMTAtMTBTMTAuNSA2IDE2IDZzMTAgNC41IDEwIDEwLTQuNSAxMC0xMCAxMHoiLz48L3N2Zz4='
   },
   {
     id: 'gemini-pro-vision',
@@ -97,6 +109,7 @@ const AVAILABLE_MODELS = Object.freeze([
     maxOutputTokens: 4096,
     supportsStreaming: true,
     capabilities: ['text', 'image'],
+    icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0iIj48cGF0aCBkPSJNMTYgNEM5LjQgNCA0IDkuNCA0IDE2czUuNCAxMiAxMiAxMiAxMi01LjQgMTItMTJTMjIuNiA0IDE2IDR6bTAgMjJjLTUuNSAwLTEwLTQuNS0xMC0xMHM0LjUtMTAgMTAtMTAgMTAgNC41IDEwIDEwLTQuNSAxMC0xMCAxMHoiIGZpbGw9IiM0RkFBNjUiLz48cGF0aCBkPSJNMjIgMTFIMTB2MTBoMTJWMTF6IiBmaWxsPSIjRkZGIi8+PC9zdmc+'
     inputModes: ['text', 'chat', 'multimodal'],
   },
 ]);
@@ -124,6 +137,14 @@ const calculateResponseTime = (startTime) => {
 
 // Health check endpoint
 app.get(ENDPOINTS.HEALTH, (req, res) => {
+  // Prevent caching of health check responses
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0',
+    'Surrogate-Control': 'no-store'
+  });
+  
   res.status(200).json({
     status: 'ok',
     timestamp: new Date().toISOString(),
@@ -369,7 +390,7 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start the server
+// Create HTTP server
 const server = app.listen(PORT, '0.0.0.0', () => {
   const address = server.address();
   const host = address.address === '::' ? 'localhost' : address.address;
@@ -377,65 +398,205 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   
   console.log(`\n🚀 Server is running on http://${host}:${port}`);
   console.log(`🌐 Health check: http://${host}:${port}${ENDPOINTS.HEALTH}`);
+  console.log(`✅ Google Generative AI initialized successfully`);
   
   // Log network interfaces
   console.log('\n📡 Network Interfaces:');
-  const networkInterfaces = os.networkInterfaces();
-  Object.entries(networkInterfaces).forEach(([name, iface]) => {
+  const interfaces = os.networkInterfaces();
+  const addresses = [];
+  
+  Object.entries(interfaces).forEach(([name, iface]) => {
     iface.forEach((details) => {
       if (details.family === 'IPv4' && !details.internal) {
-        console.log(`- ${name}: http://${details.address}:${port}`);
+        addresses.push(`http://${details.address}:${PORT}`);
       }
     });
   });
   
-  console.log('\n🔌 Press CTRL+C to stop the server\n');
-});
-
-// Handle graceful shutdown
-const shutdown = async (signal) => {
-  console.log(`\n${signal} received. Shutting down gracefully...`);
+  console.log(`\n🚀 Server is running on http://0.0.0.0:${PORT}`);
+  console.log(`🌐 Health check: http://0.0.0.0:${PORT}/health`);
   
-  try {
-    // Close the server
-    server.close(() => {
-      console.log('✅ Server closed');
-      process.exit(0);
-    });
-    
-    // Force close after timeout
-    setTimeout(() => {
-      console.error('❌ Could not close connections in time, forcefully shutting down');
-      process.exit(1);
-    }, 10000);
-    
-  } catch (error) {
-    console.error('❌ Error during shutdown:', error);
-    process.exit(1);
+  if (addresses.length > 0) {
+    console.log('\n📡 Network Interfaces:');
+    addresses.forEach(addr => console.log(`- ${addr}`));
   }
-};
-
-// Handle different termination signals
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+  
+  console.log('\n🔌 Press CTRL+C to stop the server');
 });
 
-// Handle uncaught exceptions
-process.on('uncaughtException', (error) => {
-  console.error('❌ Uncaught Exception:', error);
-  shutdown('uncaughtException');
+// Handle server errors
+server.on('error', (error) => {
+  if (error.syscall !== 'listen') {
+    throw error;
+  }
+  
+  // Handle specific listen errors with friendly messages
+  switch (error.code) {
+    case 'EACCES':
+      console.error(`Port ${PORT} requires elevated privileges`);
+      process.exit(1);
+      break;
+    case 'EADDRINUSE':
+      console.error(`Port ${PORT} is already in use`);
+      process.exit(1);
+      break;
+    default:
+      throw error;
+  }
 });
 
-// Export for testing
-module.exports = {
+// Function to show error page
+function showErrorPage(res, error) {
+  res.status(500).send(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <title>Server Error</title>
+        <style>
+          body { 
+            font-family: Arial, sans-serif; 
+            text-align: center; 
+            padding: 50px; 
+            color: #333;
+            background-color: #f8f9fa;
+          }
+          .error-container { 
+            max-width: 600px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            border: 1px solid #e9ecef; 
+            border-radius: 5px; 
+            background: white;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+          }
+          h1 { color: #dc3545; }
+          .error-details {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            border-radius: 4px;
+            color: #721c24;
+            text-align: left;
+            font-family: monospace;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="error-container">
+          <h1>Server Error</h1>
+          <p>Failed to start the server on port ${PORT}.</p>
+          <div class="error-details">
+            ${error.message || 'Unknown error occurred'}
+          </div>
+          <p style="margin-top: 20px;">
+            Please ensure no other application is using port ${PORT} and try again.
+          </p>
+        </div>
+      </body>
+    </html>
+  `);
+}
+
+// Function to start the server
+async function startServer() {
+  return new Promise((resolve, reject) => {
+    const onListening = () => {
+      const addresses = [];
+      const serverAddress = server.address();
+      
+      // Get network interfaces for logging
+      const networkInterfaces = os.networkInterfaces();
+      Object.keys(networkInterfaces).forEach((iface) => {
+        networkInterfaces[iface].forEach((details) => {
+          if (details.family === 'IPv4' && !details.internal) {
+            addresses.push(`http://${details.address}:${serverAddress.port}`);
+          }
+        });
+      });
+      
+      console.log(`\n🚀 Server is running on http://0.0.0.0:${serverAddress.port}`);
+      console.log(`🌐 Health check: http://0.0.0.0:${serverAddress.port}/health`);
+      
+      if (addresses.length > 0) {
+        console.log('\n📡 Network Interfaces:');
+        addresses.forEach(addr => console.log(`- ${addr}`));
+      }
+      
+      console.log('\n🔌 Press CTRL+C to stop the server');
+      resolve(server);
+    };
+    
+    const onError = (error) => {
+      if (error.syscall !== 'listen') {
+        reject(error);
+        return;
+      }
+      
+      // Create a temporary server to show error page
+      const errorServer = express();
+      
+      errorServer.get('*', (req, res) => {
+        showErrorPage(res, error);
+      });
+      
+      // Try to start the error server on port 3001
+      const errorServerInstance = errorServer.listen(3001, '0.0.0.0', () => {
+        console.error(`\n❌ Failed to start server on port ${PORT}. Showing error page on port 3001`);
+        console.error(`Error: ${error.code}: ${error.message}`);
+        console.error(`\nPlease check the following:`);
+        console.error(`1. No other application is using port ${PORT}`);
+        console.error('2. You have the necessary permissions to use the port');
+        console.error('3. The port is not blocked by your firewall');
+        console.error(`\nVisit http://localhost:3001 to see the error details\n`);
+      });
+      
+      // Don't reject the promise to keep the process running
+      // This allows the error server to keep running
+    };
+    
+    // Set up event listeners
+    server.on('listening', onListening);
+    server.on('error', onError);
+    
+    // Start the server
+    server.listen(PORT, '0.0.0.0');
+  });
+}
+
+// Export for testing and programmatic usage
+export {
   app,
   server,
   ENDPOINTS,
   AVAILABLE_MODELS,
   DEFAULT_MODEL,
-  shutdown
+  shutdown,
+  startServer
 };
+
+// Only start the server if this file is run directly (not imported)
+if (process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'test-ci') {
+  // Set up signal handlers
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  
+  // Handle unhandled promise rejections
+  process.on('unhandledRejection', (reason, promise) => {
+    console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+  });
+  
+  // Handle uncaught exceptions
+  process.on('uncaughtException', (error) => {
+    console.error('❌ Uncaught Exception:', error);
+    shutdown('uncaughtException');
+  });
+  
+  // Start the server
+  startServer().catch(error => {
+    console.error('❌ Failed to start server:', error);
+    process.exit(1);
+  });
+}
