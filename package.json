@@ -10,7 +10,7 @@
     "server": "node server.js",
     "api-server": "cross-env NODE_ENV=development API_PORT=3001 node server.js",
     "dev:full": "concurrently \"npm run dev\" \"npm run api-server\"",
-    "test": "mocha 'test/*.test.cjs'",
+    "test": "mocha test/*.test.cjs",
     "test:all": "mocha 'test/**/*.test.{js,cjs}'",
     "test:watch": "nodemon --ext js,cjs --exec 'npm test' --watch test --watch server-new.js",
     "test:ci": "cross-env NODE_ENV=test mocha --reporter mochawesome --reporter-options reportDir=test-reports 'test/**/*.test.{js,cjs}'",

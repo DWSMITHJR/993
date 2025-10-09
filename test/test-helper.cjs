@@ -1,5 +1,9 @@
-const { expect } = require('chai');
+// Use CommonJS require for compatibility
+const chai = require('chai');
 const { startServer, stopServer } = require('./test-server.cjs');
+
+// Export expect for use in test files
+global.expect = chai.expect;
 
 let testServer = null;
 let testRequest = null;
